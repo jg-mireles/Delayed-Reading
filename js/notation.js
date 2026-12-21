@@ -246,8 +246,45 @@ export function parseMusicXMLScore(xmlString, targetPartIndex = null) {
   return measures;
 }
 
+/**
+ * Converts a number of missing leading beats into VexFlow rest duration codes
+ * (e.g., 3 beats in 4/4 -> ["hr", "qr"], 2 beats -> ["hr"], 1 beat -> ["qr"]).
+ */
+function buildLeadingRestNotes(VF, measure) {
+  if (measure.index !== 0) return [];
+
+  const quarterUnit = 4 / measure.meter.beatType;
+  const actualBeats = Math.max(1, Math.round(measure.actualQuarterBeats / quarterUnit));
+  let missingBeats = Math.max(0, measure.meter.beats - actualBeats);
+  if (missingBeats === 0) return [];
+
+  const restKey = measure.clef === "bass" ? "d/3" : measure.clef === "tenor" ? "a/3" : "b/4";
+  const restNotes = [];
+
+  const unitMap = [
+    { beats: 4, dur: "wr" },
+    { beats: 2, dur: "hr" },
+    { beats: 1, dur: "qr" },
+    { beats: 0.5, dur: "8r" }
+  ];
+
+  while (missingBeats > 0.01) {
+    const match = unitMap.find(u => u.beats <= missingBeats + 0.01);
+    if (!match) break;
+
+    restNotes.push(new VF.StaveNote({
+      clef: measure.clef,
+      keys: [restKey],
+      duration: match.dur
+    }));
+    missingBeats -= match.beats;
+  }
+
+  return restNotes;
+}
+
 function buildStaveNotes(VF, measure) {
-  const staveNotes = [];
+  const staveNotes = buildLeadingRestNotes(VF, measure);
   if (!measure.visualNotes) return staveNotes;
 
   measure.visualNotes.forEach(n => {
