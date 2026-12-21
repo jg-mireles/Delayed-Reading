@@ -2,7 +2,7 @@
    MODULE 4: js/notation.js
    Parses MusicXML into structured per-measure data (actual beat lengths,
    meters, ensemble audio notes, and cello visual notes) and renders crisp
-   single-bar OR continuous multi-bar SVGs via VexFlow.
+   single-bar OR continuous multi-bar SVGs via VexFlow with slur support.
    ========================================================================== */
 
 const VEXFLOW_CDN = "https://cdn.jsdelivr.net/npm/vexflow@4.2.3/build/cjs/vexflow.js";
@@ -191,6 +191,9 @@ export function parseMusicXMLScore(xmlString, targetPartIndex = null) {
         const beatOffset = (cursorDivisions / divisions) / quarterUnit;
         const durationBeats = quarterBeats / quarterUnit;
 
+        const slurEl = child.querySelector("notations > slur");
+        const slurType = slurEl ? slurEl.getAttribute("type") : null;
+
         if (!isRest) {
           const step = child.querySelector("pitch > step")?.textContent?.trim() || "C";
           const alter = parseInt(child.querySelector("pitch > alter")?.textContent || "0", 10);
@@ -216,7 +219,8 @@ export function parseMusicXMLScore(xmlString, targetPartIndex = null) {
               vexDuration: quarterDurationToVex(quarterBeats, typeText, dots, false),
               accidental: acc || null,
               isChord,
-              isRest: false
+              isRest: false,
+              slur: slurType
             });
           }
         } else if (isCello && isPrimaryVoice) {
@@ -226,7 +230,8 @@ export function parseMusicXMLScore(xmlString, targetPartIndex = null) {
             vexDuration: quarterDurationToVex(quarterBeats, typeText, dots, true),
             accidental: null,
             isChord: false,
-            isRest: true
+            isRest: true,
+            slur: null
           });
         }
 
@@ -246,10 +251,6 @@ export function parseMusicXMLScore(xmlString, targetPartIndex = null) {
   return measures;
 }
 
-/**
- * Converts a number of missing leading beats into VexFlow rest duration codes
- * (e.g., 3 beats in 4/4 -> ["hr", "qr"], 2 beats -> ["hr"], 1 beat -> ["qr"]).
- */
 function buildLeadingRestNotes(VF, measure) {
   if (measure.index !== 0) return [];
 
@@ -283,9 +284,12 @@ function buildLeadingRestNotes(VF, measure) {
   return restNotes;
 }
 
-function buildStaveNotes(VF, measure) {
+function buildStaveNotesWithSlurs(VF, measure) {
   const staveNotes = buildLeadingRestNotes(VF, measure);
-  if (!measure.visualNotes) return staveNotes;
+  const slurPairs = [];
+  let openStartNote = null;
+
+  if (!measure.visualNotes) return { staveNotes, slurPairs };
 
   measure.visualNotes.forEach(n => {
     if (n.isChord && staveNotes.length > 0) {
@@ -304,9 +308,33 @@ function buildStaveNotes(VF, measure) {
         sn.addModifier(new VF.Accidental(n.accidental), 0);
       }
       staveNotes.push(sn);
+
+      if (!n.isRest) {
+        if (n.slur === "start") {
+          openStartNote = sn;
+        } else if (n.slur === "stop" && openStartNote) {
+          slurPairs.push([openStartNote, sn]);
+          openStartNote = null;
+        }
+      }
     }
   });
-  return staveNotes;
+
+  return { staveNotes, slurPairs };
+}
+
+function drawSlurs(VF, context, slurPairs) {
+  slurPairs.forEach(([startNote, endNote]) => {
+    const curve = new VF.Curve(startNote, endNote, {
+      cps: [
+        { x: 0, y: 12 },
+        { x: 0, y: 12 }
+      ],
+      position: VF.Curve.Position.NEAR_HEAD,
+      invert: true
+    });
+    curve.setContext(context).draw();
+  });
 }
 
 export async function renderMeasureToContainer(measure, containerEl, options = {}) {
@@ -329,7 +357,7 @@ export async function renderMeasureToContainer(measure, containerEl, options = {
   }
   stave.setContext(context).draw();
 
-  const staveNotes = buildStaveNotes(VF, measure);
+  const { staveNotes, slurPairs } = buildStaveNotesWithSlurs(VF, measure);
   if (staveNotes.length === 0) return;
 
   const beams = VF.Beam.generateBeams(staveNotes);
@@ -346,6 +374,7 @@ export async function renderMeasureToContainer(measure, containerEl, options = {
 
   voice.draw(context, stave);
   beams.forEach(b => b.setContext(context).draw());
+  drawSlurs(VF, context, slurPairs);
 }
 
 export async function renderContinuousMeasures(measuresSlice, containerEl, options = {}) {
@@ -371,7 +400,7 @@ export async function renderContinuousMeasures(measuresSlice, containerEl, optio
 
   if (highlightFirstBar) {
     context.save();
-    context.setFillStyle("rgba(43, 89, 195, 0.08)");
+    context.setFillStyle("rgba(255, 79, 0, 0.08)");
     context.fillRect(leftPad, 22, bar1Width, 125);
     context.restore();
   }
@@ -387,14 +416,14 @@ export async function renderContinuousMeasures(measuresSlice, containerEl, optio
   }
   stave1.setContext(context).draw();
 
-  const notes1 = buildStaveNotes(VF, m1);
-  if (notes1.length > 0) {
-    const beams1 = VF.Beam.generateBeams(notes1);
+  const built1 = buildStaveNotesWithSlurs(VF, m1);
+  if (built1.staveNotes.length > 0) {
+    const beams1 = VF.Beam.generateBeams(built1.staveNotes);
     const voice1 = new VF.Voice({
       num_beats: m1.meter.beats,
       beat_value: m1.meter.beatType
     }).setStrict(false);
-    voice1.addTickables(notes1);
+    voice1.addTickables(built1.staveNotes);
 
     const headerReserve = 95 + (m1.keySignature !== "C" ? 30 : 0) + (showFirstTimeSignature ? 25 : 0);
     new VF.Formatter()
@@ -403,6 +432,7 @@ export async function renderContinuousMeasures(measuresSlice, containerEl, optio
 
     voice1.draw(context, stave1);
     beams1.forEach(b => b.setContext(context).draw());
+    drawSlurs(VF, context, built1.slurPairs);
   }
 
   if (measuresSlice.length === 2) {
@@ -421,14 +451,14 @@ export async function renderContinuousMeasures(measuresSlice, containerEl, optio
 
     stave2.setContext(context).draw();
 
-    const notes2 = buildStaveNotes(VF, m2);
-    if (notes2.length > 0) {
-      const beams2 = VF.Beam.generateBeams(notes2);
+    const built2 = buildStaveNotesWithSlurs(VF, m2);
+    if (built2.staveNotes.length > 0) {
+      const beams2 = VF.Beam.generateBeams(built2.staveNotes);
       const voice2 = new VF.Voice({
         num_beats: m2.meter.beats,
         beat_value: m2.meter.beatType
       }).setStrict(false);
-      voice2.addTickables(notes2);
+      voice2.addTickables(built2.staveNotes);
 
       new VF.Formatter()
         .joinVoices([voice2])
@@ -436,6 +466,7 @@ export async function renderContinuousMeasures(measuresSlice, containerEl, optio
 
       voice2.draw(context, stave2);
       beams2.forEach(b => b.setContext(context).draw());
+      drawSlurs(VF, context, built2.slurPairs);
     }
   }
 }
