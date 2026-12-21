@@ -19,9 +19,6 @@
       </div>
     </div>
 
-    <!-- Rectangular Hardware Beat Bar -->
-    <div class="beat-bar" id="beat-bar"></div>
-
     <!-- TAB 1: Repertoire Controls -->
     <div id="panel-repertoire" class="mode-panel active">
       <div class="controls">
@@ -131,6 +128,15 @@
     </div>
 
     <div class="status" id="status-text">Initializing modules...</div>
+
+    <!-- Beat HUD: Directly above the reading window for peripheral tracking -->
+    <div class="beat-hud">
+      <div class="beat-led-box" aria-label="Current beat">
+        <span class="beat-led-label">BEAT</span>
+        <span id="beat-led-digit" class="beat-led-digit">-</span>
+      </div>
+      <div class="beat-bar" id="beat-bar"></div>
+    </div>
 
     <!-- Notation Viewport -->
     <div id="notation-card">
