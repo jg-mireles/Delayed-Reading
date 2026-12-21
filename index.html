@@ -7,6 +7,67 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎻</text></svg>">
   <link rel="stylesheet" href="css/style.css" />
   <style>
+    /* --- Top Mode Switcher (App Tabs) --- */
+    .mode-tabs {
+      display: inline-flex;
+      background: #e2e8f0;
+      padding: 4px;
+      border-radius: 10px;
+      margin-bottom: 1rem;
+      gap: 4px;
+    }
+    .mode-tab {
+      border: none;
+      background: transparent;
+      color: #475569;
+      font-weight: 700;
+      font-size: 0.9rem;
+      padding: 0.5rem 1.25rem;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+    }
+    .mode-tab.active {
+      background: #ffffff;
+      color: #1e40af;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+    }
+
+    /* --- Shared & Mode-Specific Control Bars --- */
+    .mode-panel {
+      display: none;
+      width: 100%;
+      max-width: 960px;
+      justify-content: center;
+      margin-bottom: 0.5rem;
+    }
+    .mode-panel.active {
+      display: flex;
+    }
+    #panel-generator .controls {
+      background: #f8faff;
+      border: 1px solid #dbeafe;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.65rem;
+      width: 100%;
+    }
+    .gen-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
+    }
+    .gen-group-label {
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: #64748b;
+    }
+
+    /* --- Banner, Reference Strip & Notation --- */
     .piece-banner {
       width: 100%;
       max-width: 960px;
@@ -33,7 +94,7 @@
       color: #64748b;
     }
     #chorale-select {
-      max-width: 260px;
+      max-width: 280px;
     }
     #notation-card {
       max-width: 960px;
@@ -104,13 +165,6 @@
       background: #f1f5f9;
       color: #475569;
     }
-    #gen-controls {
-      background: #f8faff;
-      border: 1px solid #dbeafe;
-      flex-wrap: wrap;
-      gap: 0.65rem;
-      margin-top: 0.5rem;
-    }
     #key-ref-strip {
       display: none;
       width: 100%;
@@ -139,13 +193,73 @@
 
   <h2>Cello 1-Bar-Ahead Sight Reader</h2>
 
+  <!-- Clean Tab Switcher -->
+  <div class="mode-tabs" role="tablist">
+    <button class="mode-tab active" data-tab="repertoire" type="button">Repertoire (Chorales)</button>
+    <button class="mode-tab" data-tab="generator" type="button">Exercise Generator</button>
+  </div>
+
+  <!-- TAB 1: Repertoire Controls -->
+  <div id="panel-repertoire" class="mode-panel active">
+    <div class="controls">
+      <label>Chorale:
+        <select id="chorale-select" disabled>
+          <option>Loading Bach chorales...</option>
+        </select>
+      </label>
+      <button id="random-btn" disabled>Random</button>
+    </div>
+  </div>
+
+  <!-- TAB 2: Procedural Generator Controls -->
+  <div id="panel-generator" class="mode-panel">
+    <div class="controls">
+      <div class="gen-row">
+        <label>Key:
+          <select id="gen-key">
+            <option value="C" selected>C Major</option>
+            <option value="G">G Major</option>
+            <option value="D">D Major</option>
+            <option value="A">A Major</option>
+            <option value="F">F Major</option>
+            <option value="Bb">Bb Major</option>
+            <option value="Eb">Eb Major</option>
+          </select>
+        </label>
+        <label>Range:
+          <select id="gen-range">
+            <option value="C2-G3|bass" selected>Open Pos (C2–G3, Bass)</option>
+            <option value="C2-D4|bass">1st–4th Pos (C2–D4, Bass)</option>
+            <option value="G3-A4|tenor">Tenor Clef (G3–A4)</option>
+            <option value="C4-D5|treble">Treble Clef (C4–D5)</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="gen-show-ref" checked /> Show Key Scale & Arpeggio</label>
+        <button id="gen-btn" type="button">Generate Exercise</button>
+      </div>
+      <div class="gen-row">
+        <span class="gen-group-label">Rhythms:</span>
+        <label><input type="checkbox" class="gen-rhythm" value="h" checked /> Half</label>
+        <label><input type="checkbox" class="gen-rhythm" value="q" checked /> Quarter</label>
+        <label><input type="checkbox" class="gen-rhythm" value="8" checked /> Eighths</label>
+        <label><input type="checkbox" class="gen-rhythm" value="qd8" /> Dotted Q+8</label>
+        <label><input type="checkbox" class="gen-rhythm" value="sync" /> Syncopation</label>
+        <label><input type="checkbox" class="gen-rhythm" value="qr" /> Rests</label>
+      </div>
+      <div class="gen-row">
+        <span class="gen-group-label">Patterns:</span>
+        <label><input type="checkbox" class="gen-pattern" value="scale" checked /> Scales</label>
+        <label><input type="checkbox" class="gen-pattern" value="neighbor" /> Neighbors</label>
+        <label><input type="checkbox" class="gen-pattern" value="thirds" checked /> Broken 3rds</label>
+        <label><input type="checkbox" class="gen-pattern" value="leap_step" checked /> Leap + Step</label>
+        <label><input type="checkbox" class="gen-pattern" value="arpeggio" checked /> Arpeggios</label>
+        <label><input type="checkbox" class="gen-pattern" value="pedal" /> Pedal</label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shared Transport & View Controls (Always Visible) -->
   <div class="controls">
-    <label>Chorale:
-      <select id="chorale-select" disabled>
-        <option>Loading Bach chorales...</option>
-      </select>
-    </label>
-    <button id="random-btn" disabled>Random</button>
     <label>View:
       <select id="bar-mode">
         <option value="continuous" selected>2 Bars: Continuous Staff</option>
@@ -166,51 +280,12 @@
     <button id="stop-btn" class="stop" disabled>Stop</button>
   </div>
 
-  <!-- Optional Procedural Generator Panel -->
-  <div class="controls" id="gen-controls">
-    <label>Key:
-      <select id="gen-key">
-        <option value="C" selected>C Major</option>
-        <option value="G">G Major</option>
-        <option value="D">D Major</option>
-        <option value="A">A Major</option>
-        <option value="F">F Major</option>
-        <option value="Bb">Bb Major</option>
-        <option value="Eb">Eb Major</option>
-      </select>
-    </label>
-    <label>Range:
-      <select id="gen-range">
-        <option value="C2-G3|bass" selected>Open Pos (C2–G3, Bass)</option>
-        <option value="C2-D4|bass">1st–4th Pos (C2–D4, Bass)</option>
-        <option value="G3-A4|tenor">Tenor Clef (G3–A4)</option>
-        <option value="C4-D5|treble">Treble Clef (C4–D5)</option>
-      </select>
-    </label>
-    <label>Rhythms:</label>
-    <label><input type="checkbox" class="gen-rhythm" value="h" checked /> Half</label>
-    <label><input type="checkbox" class="gen-rhythm" value="q" checked /> Quarter</label>
-    <label><input type="checkbox" class="gen-rhythm" value="8" checked /> Eighths</label>
-    <label><input type="checkbox" class="gen-rhythm" value="qd8" /> Dotted Q+8</label>
-    <label><input type="checkbox" class="gen-rhythm" value="sync" /> Syncopation</label>
-    <label><input type="checkbox" class="gen-rhythm" value="qr" /> Rests</label>
-    <label>Patterns:</label>
-    <label><input type="checkbox" class="gen-pattern" value="scale" checked /> Scales</label>
-    <label><input type="checkbox" class="gen-pattern" value="neighbor" /> Neighbors</label>
-    <label><input type="checkbox" class="gen-pattern" value="thirds" checked /> Broken 3rds</label>
-    <label><input type="checkbox" class="gen-pattern" value="leap_step" checked /> Leap + Step</label>
-    <label><input type="checkbox" class="gen-pattern" value="arpeggio" checked /> Arpeggios</label>
-    <label><input type="checkbox" class="gen-pattern" value="pedal" /> Pedal</label>
-    <label><input type="checkbox" id="gen-show-ref" checked /> Show Key Scale & Arpeggio</label>
-    <button id="gen-btn">Generate Exercise</button>
-  </div>
-
   <div class="piece-banner">
     <h3 class="piece-title" id="piece-title">Loading score...</h3>
     <div class="piece-meta" id="piece-meta">—</div>
   </div>
 
-  <!-- Optional Fixed Reference Strip (hidden when unchecked or viewing chorales) -->
+  <!-- Optional Fixed Reference Strip (only visible on Generator tab when checked) -->
   <div id="key-ref-strip">
     <div class="key-ref-title">Key Reference: Scale & Tonic Arpeggio</div>
     <div id="key-ref-output"></div>
