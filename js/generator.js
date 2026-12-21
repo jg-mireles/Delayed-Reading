@@ -3,6 +3,7 @@
    Zero-dependency, modular procedural generator for cello sight-reading.
    Includes:
    - Fixed octave wrapping for non-C keys (e.g., D Major C#3 instead of C#2)
+   - Fixed clef-aware reference scale & arpeggio generator (no clamping)
    - Harmonic progression anchoring + classical pattern registry
    - 16th-note groups and structured slur modes ("none", "16ths", "1beat", "2beats", "3beats")
    ========================================================================== */
@@ -32,14 +33,14 @@ const PROGRESSIONS = [
 ];
 
 const RHYTHM_TEMPLATES = [
-  { id: "h",       cost: 2, requires: ["h"],       events: [{ vex: "h", dur: 2 }] },
-  { id: "q",       cost: 1, requires: ["q"],       events: [{ vex: "q", dur: 1 }] },
-  { id: "8_pair",  cost: 1, requires: ["8"],       events: [{ vex: "8", dur: 0.5 }, { vex: "8", dur: 0.5 }] },
-  { id: "16_grp",  cost: 1, requires: ["16"],      is16thGroup: true, events: [
+  { id: "h",        cost: 2, requires: ["h"],       events: [{ vex: "h", dur: 2 }] },
+  { id: "q",        cost: 1, requires: ["q"],       events: [{ vex: "q", dur: 1 }] },
+  { id: "8_pair",   cost: 1, requires: ["8"],       events: [{ vex: "8", dur: 0.5 }, { vex: "8", dur: 0.5 }] },
+  { id: "16_grp",   cost: 1, requires: ["16"],      is16thGroup: true, events: [
     { vex: "16", dur: 0.25 }, { vex: "16", dur: 0.25 }, { vex: "16", dur: 0.25 }, { vex: "16", dur: 0.25 }
   ]},
-  { id: "qd8",     cost: 2, requires: ["qd8"],     events: [{ vex: "qd", dur: 1.5 }, { vex: "8", dur: 0.5 }] },
-  { id: "qr",      cost: 1, requires: ["qr"],      events: [{ vex: "qr", dur: 1, rest: true }] },
+  { id: "qd8",      cost: 2, requires: ["qd8"],     events: [{ vex: "qd", dur: 1.5 }, { vex: "8", dur: 0.5 }] },
+  { id: "qr",       cost: 1, requires: ["qr"],      events: [{ vex: "qr", dur: 1, rest: true }] },
   { id: "sync_8q8", cost: 2, requires: ["sync", "8"],     events: [{ vex: "8", dur: 0.5 }, { vex: "q", dur: 1 }, { vex: "8", dur: 0.5 }] },
   { id: "sync_qhq", cost: 4, requires: ["sync", "q", "h"], events: [{ vex: "q", dur: 1 }, { vex: "h", dur: 2 }, { vex: "q", dur: 1 }] }
 ];
@@ -225,26 +226,60 @@ function applySlurs(visualNotes, barEvents, slurMode) {
   }
 }
 
-export function generateKeyWarmupMeasures({ key = "C", clef = "bass", lowPitch = "C2", highPitch = "G3" } = {}) {
-  const pool = buildScalePool(key, lowPitch, highPitch);
-  const tonicIdx = findChordAnchorIndex(pool, 0, 0);
+/**
+ * Generates the optional 2-bar fixed warm-up reference strip:
+ * - Bar 1: Clean 1-octave ascending scale in the selected key & clef
+ * - Bar 2: Clean tonic triad arpeggio (1-3-5-8-5-3-1)
+ * Built directly from the clef's natural octave so it never gets clamped.
+ */
+export function generateKeyWarmupMeasures({ key = "C", clef = "bass" } = {}) {
+  const scale = KEY_SCALES[key] || KEY_SCALES.C;
 
-  const scaleIndices = Array.from({ length: 8 }, (_, i) => clamp(tonicIdx + i, 0, pool.length - 1));
-  const arpOffsets = [0, 2, 4, 7, 4, 2, 0];
-  const arpIndices = arpOffsets.map(off => clamp(tonicIdx + off, 0, pool.length - 1));
+  // Natural starting octave per clef so the 1-octave scale sits comfortably on the staff
+  const baseOctave = clef === "bass" ? 2 : clef === "tenor" ? 3 : 4;
 
-  const toMeasure = (indices, label, isArp) => {
+  // Build 8 ascending scale notes with proper B -> C octave wrapping
+  const octNotes = [];
+  let currentOct = baseOctave;
+  let prevSemitone = -1;
+
+  for (let i = 0; i < 8; i++) {
+    const noteName = scale[i % 7];
+    const semitone = NOTE_TO_SEMITONE[noteName];
+    if (semitone < prevSemitone) {
+      currentOct++;
+    }
+    prevSemitone = semitone;
+
+    const step = noteName[0];
+    const acc = noteName.length > 1 ? noteName[1] : null;
+    octNotes.push({
+      pitch: `${noteName}${currentOct}`,
+      vexKey: `${step.toLowerCase()}${acc || ""}/${currentOct}`,
+      accidental: null // Key signature handles accidentals on the staff
+    });
+  }
+
+  const arpIndices = [0, 2, 4, 7, 4, 2, 0];
+
+  const toMeasure = (notesList, label, isArp) => {
     const visualNotes = [];
     const audioNotes = [];
     let offset = 0;
 
-    indices.forEach((poolIdx, i) => {
-      const note = pool[poolIdx];
-      const dur = isArp && i === indices.length - 1 ? 1 : 0.5;
-      const vex = isArp && i === indices.length - 1 ? "q" : "8";
+    notesList.forEach((note, i) => {
+      const dur = isArp && i === notesList.length - 1 ? 1 : 0.5;
+      const vex = isArp && i === notesList.length - 1 ? "q" : "8";
 
       audioNotes.push({ pitch: note.pitch, beatOffset: offset, durationBeats: dur, isCello: false });
-      visualNotes.push({ vexKey: note.vexKey, vexDuration: vex, accidental: null, isChord: false, isRest: false, slur: null });
+      visualNotes.push({
+        vexKey: note.vexKey,
+        vexDuration: vex,
+        accidental: note.accidental,
+        isChord: false,
+        isRest: false,
+        slur: null
+      });
       offset += dur;
     });
 
@@ -262,8 +297,8 @@ export function generateKeyWarmupMeasures({ key = "C", clef = "bass", lowPitch =
   };
 
   return [
-    toMeasure(scaleIndices, "Scale", false),
-    toMeasure(arpIndices, "Arpeggio", true)
+    toMeasure(octNotes, "Scale", false),
+    toMeasure(arpIndices.map(idx => octNotes[idx]), "Arpeggio", true)
   ];
 }
 
