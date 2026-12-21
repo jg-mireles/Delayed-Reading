@@ -1,14 +1,10 @@
 /* ==========================================================================
    MODULE 6: js/generator.js
    Zero-dependency, modular procedural generator for cello sight-reading.
-   Outputs the exact same `measures` format as parseMusicXMLScore() so it
-   plugs directly into clock.js, audio.js, and notation.js.
-
-   Easy to extend later:
-   - Add keys in KEY_SCALES
-   - Add chord progressions in PROGRESSIONS
-   - Add rhythmic cells in RHYTHM_TEMPLATES
-   - Add melodic shapes in PATTERN_REGISTRY
+   Includes:
+   - Fixed octave wrapping for non-C keys (e.g., D Major C#3 instead of C#2)
+   - Harmonic progression anchoring + classical pattern registry
+   - 16th-note groups and structured slur modes ("none", "16ths", "1beat", "2beats", "3beats")
    ========================================================================== */
 
 export const KEY_SCALES = {
@@ -27,53 +23,37 @@ const NOTE_TO_SEMITONE = {
   "A#": 10, Bb: 10, B: 11
 };
 
-// Diatonic triad degrees (0-indexed scale degrees) for tonal anchoring
 const PROGRESSIONS = [
-  [0, 3, 4, 0], // I - IV - V - I
-  [0, 5, 1, 4, 0], // I - vi - ii - V - I
-  [0, 4, 5, 3, 0], // I - V - vi - IV - I
-  [0, 1, 4, 0], // I - ii - V - I
-  [0, 3, 1, 4]  // I - IV - ii - V
+  [0, 3, 4, 0],     // I - IV - V - I
+  [0, 5, 1, 4, 0],  // I - vi - ii - V - I
+  [0, 4, 5, 3, 0],  // I - V - vi - IV - I
+  [0, 1, 4, 0],     // I - ii - V - I
+  [0, 3, 1, 4]      // I - IV - ii - V
 ];
 
-/**
- * Rhythm cell definitions.
- * `requires` ensures syncopations only appear when the user's selected
- * rhythm checkboxes support them.
- */
 const RHYTHM_TEMPLATES = [
-  { id: "h",      cost: 2, requires: ["h"],      events: [{ vex: "h", dur: 2 }, ] },
-  { id: "q",      cost: 1, requires: ["q"],      events: [{ vex: "q", dur: 1 }] },
-  { id: "8_pair", cost: 1, requires: ["8"],      events: [{ vex: "8", dur: 0.5 }, { vex: "8", dur: 0.5 }] },
-  { id: "qd8",    cost: 2, requires: ["qd8"],    events: [{ vex: "qd", dur: 1.5 }, { vex: "8", dur: 0.5 }] },
-  { id: "qr",     cost: 1, requires: ["qr"],     events: [{ vex: "qr", dur: 1, rest: true }] },
-
-  // Syncopations (automatically unlocked when matching base rhythms + syncopation are checked)
+  { id: "h",       cost: 2, requires: ["h"],       events: [{ vex: "h", dur: 2 }] },
+  { id: "q",       cost: 1, requires: ["q"],       events: [{ vex: "q", dur: 1 }] },
+  { id: "8_pair",  cost: 1, requires: ["8"],       events: [{ vex: "8", dur: 0.5 }, { vex: "8", dur: 0.5 }] },
+  { id: "16_grp",  cost: 1, requires: ["16"],      is16thGroup: true, events: [
+    { vex: "16", dur: 0.25 }, { vex: "16", dur: 0.25 }, { vex: "16", dur: 0.25 }, { vex: "16", dur: 0.25 }
+  ]},
+  { id: "qd8",     cost: 2, requires: ["qd8"],     events: [{ vex: "qd", dur: 1.5 }, { vex: "8", dur: 0.5 }] },
+  { id: "qr",      cost: 1, requires: ["qr"],      events: [{ vex: "qr", dur: 1, rest: true }] },
   { id: "sync_8q8", cost: 2, requires: ["sync", "8"],     events: [{ vex: "8", dur: 0.5 }, { vex: "q", dur: 1 }, { vex: "8", dur: 0.5 }] },
   { id: "sync_qhq", cost: 4, requires: ["sync", "q", "h"], events: [{ vex: "q", dur: 1 }, { vex: "h", dur: 2 }, { vex: "q", dur: 1 }] }
 ];
 
-/**
- * Melodic pattern registry.
- * Each function takes `(anchorIdx, count, poolLength)` and returns an array
- * of scale-pool indices representing a classical idiomatic shape.
- * To add a new pattern later, just add another key here.
- */
 const PATTERN_REGISTRY = {
-  // Straight ascending or descending scale run
   scale(anchor, count) {
     const dir = Math.random() < 0.5 ? 1 : -1;
     return Array.from({ length: count }, (_, i) => anchor + i * dir);
   },
-
-  // Upper or lower neighbor figure (e.g., 1-2-1-7-1...)
   neighbor(anchor, count) {
     const dir = Math.random() < 0.5 ? 1 : -1;
     const offsets = [0, dir, 0, -dir];
     return Array.from({ length: count }, (_, i) => anchor + offsets[i % offsets.length]);
   },
-
-  // Broken thirds (e.g., 1-3-2-4-3-5...)
   thirds(anchor, count) {
     const dir = Math.random() < 0.5 ? 1 : -1;
     const seq = [];
@@ -83,19 +63,15 @@ const PATTERN_REGISTRY = {
     }
     return seq;
   },
-
-  // Leap up a 4th/5th/6th, then step back down (or inverted)
   leap_step(anchor, count) {
     const dir = Math.random() < 0.5 ? 1 : -1;
-    const leap = [3, 4, 5][Math.floor(Math.random() * 3)]; // 4th, 5th, or 6th in scale steps
+    const leap = [3, 4, 5][Math.floor(Math.random() * 3)];
     const seq = [anchor];
     for (let i = 1; i < count; i++) {
       seq.push(anchor + dir * (leap - (i - 1)));
     }
     return seq;
   },
-
-  // Root-position triad arpeggio outline (1-3-5-3 or 1-3-5-8)
   arpeggio(anchor, count) {
     const shapes = [
       [0, 2, 4, 2],
@@ -105,8 +81,6 @@ const PATTERN_REGISTRY = {
     const shape = shapes[Math.floor(Math.random() * shapes.length)];
     return Array.from({ length: count }, (_, i) => anchor + shape[i % shape.length]);
   },
-
-  // Pedal / bariolage style (anchor note alternating with moving line)
   pedal(anchor, count) {
     const moves = [2, 3, 4, 5, 4, 3];
     const seq = [];
@@ -133,22 +107,33 @@ function buildScalePool(key, lowPitch, highPitch) {
   const highMidi = pitchToMidi(highPitch);
   const pool = [];
 
-  for (let oct = 1; oct <= 5; oct++) {
+  for (let oct = 0; oct <= 6; oct++) {
+    let prevSemitone = -1;
+    let currentOct = oct;
+
     scale.forEach((noteName, degree) => {
-      const midi = (oct + 1) * 12 + NOTE_TO_SEMITONE[noteName];
+      const semitone = NOTE_TO_SEMITONE[noteName];
+      // Wrap octave up when crossing B -> C (e.g., D Major: B2 -> C#3)
+      if (semitone < prevSemitone) {
+        currentOct++;
+      }
+      prevSemitone = semitone;
+
+      const midi = (currentOct + 1) * 12 + semitone;
       if (midi >= lowMidi && midi <= highMidi) {
         const step = noteName[0];
         const acc = noteName.length > 1 ? noteName[1] : null;
         pool.push({
-          pitch: `${noteName}${oct}`,
-          vexKey: `${step.toLowerCase()}${acc || ""}/${oct}`,
+          pitch: `${noteName}${currentOct}`,
+          vexKey: `${step.toLowerCase()}${acc || ""}/${currentOct}`,
           accidental: acc,
-          degree, // 0..6
+          degree,
           midi
         });
       }
     });
   }
+
   return pool.length ? pool : [{ pitch: "C3", vexKey: "c/3", accidental: null, degree: 0, midi: 48 }];
 }
 
@@ -158,7 +143,6 @@ function findChordAnchorIndex(pool, targetDegree, fallbackIdx) {
     .filter(item => item.note.degree === targetDegree);
   if (matches.length === 0) return fallbackIdx;
 
-  // Prefer the match closest to the middle/previous register
   matches.sort((a, b) => Math.abs(a.idx - fallbackIdx) - Math.abs(b.idx - fallbackIdx));
   return matches[0].idx;
 }
@@ -178,20 +162,69 @@ function buildBarRhythm(beatsPerBar, templates) {
     const fitting = templates.filter(t => t.cost <= remaining + 0.01);
     const chosen = fitting[Math.floor(Math.random() * fitting.length)] || templates[0];
 
-    for (const ev of chosen.events) {
-      if (offset + ev.dur > beatsPerBar + 0.01) break;
-      events.push({ ...ev, beatOffset: offset });
+    chosen.events.forEach((ev, idx) => {
+      if (offset + ev.dur > beatsPerBar + 0.01) return;
+      events.push({
+        ...ev,
+        beatOffset: offset,
+        in16thGroup: Boolean(chosen.is16thGroup),
+        is16thStart: Boolean(chosen.is16thGroup && idx === 0),
+        is16thEnd: Boolean(chosen.is16thGroup && idx === chosen.events.length - 1)
+      });
       offset += ev.dur;
-    }
+    });
   }
   return events;
 }
 
 /**
- * Generates the optional 2-bar fixed warm-up reference strip:
- * - Bar 1: One-octave ascending scale in the selected key
- * - Bar 2: Tonic triad arpeggio (1-3-5-8-5-3-1)
+ * Applies structured slurs (never random pairs).
+ * Modes: "none" | "16ths" | "1beat" | "2beats" | "3beats"
  */
+function applySlurs(visualNotes, barEvents, slurMode) {
+  if (slurMode === "none") return;
+
+  if (slurMode === "16ths") {
+    barEvents.forEach((ev, i) => {
+      if (ev.is16thStart) visualNotes[i].slur = "start";
+      if (ev.is16thEnd) visualNotes[i].slur = "stop";
+    });
+    return;
+  }
+
+  const groupBeats = slurMode === "1beat" ? 1 : slurMode === "2beats" ? 2 : 3;
+  let windowStart = 0;
+
+  while (windowStart < 4 - 0.01) {
+    const windowEnd = windowStart + groupBeats;
+    const indices = [];
+
+    barEvents.forEach((ev, i) => {
+      if (ev.beatOffset >= windowStart - 0.01 && ev.beatOffset < windowEnd - 0.01) {
+        indices.push(i);
+      }
+    });
+
+    // Only slur contiguous non-rest groups containing at least 2 notes
+    let run = [];
+    const flushRun = () => {
+      if (run.length >= 2) {
+        visualNotes[run[0]].slur = "start";
+        visualNotes[run[run.length - 1]].slur = "stop";
+      }
+      run = [];
+    };
+
+    indices.forEach(idx => {
+      if (visualNotes[idx].isRest) flushRun();
+      else run.push(idx);
+    });
+    flushRun();
+
+    windowStart += groupBeats;
+  }
+}
+
 export function generateKeyWarmupMeasures({ key = "C", clef = "bass", lowPitch = "C2", highPitch = "G3" } = {}) {
   const pool = buildScalePool(key, lowPitch, highPitch);
   const tonicIdx = findChordAnchorIndex(pool, 0, 0);
@@ -211,7 +244,7 @@ export function generateKeyWarmupMeasures({ key = "C", clef = "bass", lowPitch =
       const vex = isArp && i === indices.length - 1 ? "q" : "8";
 
       audioNotes.push({ pitch: note.pitch, beatOffset: offset, durationBeats: dur, isCello: false });
-      visualNotes.push({ vexKey: note.vexKey, vexDuration: vex, accidental: null, isChord: false, isRest: false });
+      visualNotes.push({ vexKey: note.vexKey, vexDuration: vex, accidental: null, isChord: false, isRest: false, slur: null });
       offset += dur;
     });
 
@@ -234,10 +267,6 @@ export function generateKeyWarmupMeasures({ key = "C", clef = "bass", lowPitch =
   ];
 }
 
-/**
- * Generates an array of sight-reading measures using a harmonic progression
- * and the selected classical pattern families.
- */
 export function generateSightReadingScore(opts = {}) {
   const {
     key = "C",
@@ -247,7 +276,8 @@ export function generateSightReadingScore(opts = {}) {
     bars = 16,
     beatsPerBar = 4,
     allowedRhythms = ["h", "q", "8"],
-    allowedPatterns = ["scale", "thirds", "leap_step", "arpeggio"]
+    allowedPatterns = ["scale", "thirds", "leap_step", "arpeggio"],
+    slurMode = "none"
   } = opts;
 
   const pool = buildScalePool(key, lowPitch, highPitch);
@@ -261,15 +291,11 @@ export function generateSightReadingScore(opts = {}) {
   const measures = [];
 
   for (let b = 0; b < bars; b++) {
-    const targetDegree = b === bars - 1
-      ? 0 // Resolve final bar on tonic
-      : progression[b % progression.length];
-
+    const targetDegree = b === bars - 1 ? 0 : progression[b % progression.length];
     const anchorIdx = findChordAnchorIndex(pool, targetDegree, lastIdx);
     const barEvents = buildBarRhythm(beatsPerBar, templates);
     const noteCount = barEvents.filter(e => !e.rest).length;
 
-    // Pick a classical pattern shape for this measure
     const patternName = activePatterns[Math.floor(Math.random() * activePatterns.length)];
     const rawIndices = PATTERN_REGISTRY[patternName](anchorIdx, Math.max(1, noteCount), pool.length);
 
@@ -284,7 +310,8 @@ export function generateSightReadingScore(opts = {}) {
           vexDuration: ev.vex,
           accidental: null,
           isChord: false,
-          isRest: true
+          isRest: true,
+          slur: null
         });
       } else {
         const poolIdx = clamp(rawIndices[noteCursor] ?? anchorIdx, 0, pool.length - 1);
@@ -303,10 +330,13 @@ export function generateSightReadingScore(opts = {}) {
           vexDuration: ev.vex,
           accidental: null,
           isChord: false,
-          isRest: false
+          isRest: false,
+          slur: null
         });
       }
     }
+
+    applySlurs(visualNotes, barEvents, slurMode);
 
     measures.push({
       index: b,
