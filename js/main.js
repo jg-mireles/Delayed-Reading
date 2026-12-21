@@ -1,7 +1,7 @@
 /* ==========================================================================
    MODULE 5: js/main.js
    Connects clock.js, audio.js, repo-loader.js, notation.js, and generator.js
-   with Style I controls, Play Ref audio, and structured slur selection.
+   with Style I controls, LED Beat HUD, Play Ref audio, and structured slurs.
    ========================================================================== */
 
 import { SightReadClock } from "./clock.js";
@@ -31,6 +31,7 @@ const statusText = document.getElementById("status-text");
 const pieceTitleEl = document.getElementById("piece-title");
 const pieceMetaEl = document.getElementById("piece-meta");
 const beatBar = document.getElementById("beat-bar");
+const beatLedDigit = document.getElementById("beat-led-digit");
 const notationContainer = document.getElementById("notation-output");
 
 const genShowRefCheckbox = document.getElementById("gen-show-ref");
@@ -65,6 +66,9 @@ function renderBeatDots(count, activeBeat = -1) {
     const dot = document.createElement("div");
     dot.className = "beat-dot" + (i === activeBeat ? " active" : "");
     beatBar.appendChild(dot);
+  }
+  if (beatLedDigit) {
+    beatLedDigit.textContent = activeBeat >= 0 ? String(activeBeat + 1) : "-";
   }
 }
 
