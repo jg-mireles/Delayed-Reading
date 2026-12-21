@@ -33,7 +33,7 @@
       color: #64748b;
     }
     #chorale-select {
-      max-width: 280px;
+      max-width: 260px;
     }
     #notation-card {
       max-width: 960px;
@@ -67,6 +67,23 @@
       border-color: #cbd5e1;
       background: #ffffff;
     }
+    .continuous-box {
+      width: 100%;
+      max-width: 880px;
+      border: 2px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 0.65rem 0.75rem 0.25rem;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .continuous-header {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      padding: 0 0.5rem 0.25rem;
+    }
     .slot-badge {
       align-self: flex-start;
       font-size: 0.78rem;
@@ -77,13 +94,44 @@
       border-radius: 5px;
       margin-bottom: 0.25rem;
     }
-    .playing-now .slot-badge {
+    .playing-now .slot-badge,
+    .badge-active {
       background: #dbeafe;
       color: #1e40af;
     }
-    .look-ahead .slot-badge {
+    .look-ahead .slot-badge,
+    .badge-next {
       background: #f1f5f9;
       color: #475569;
+    }
+    #gen-controls {
+      background: #f8faff;
+      border: 1px solid #dbeafe;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      margin-top: 0.5rem;
+    }
+    #key-ref-strip {
+      display: none;
+      width: 100%;
+      max-width: 960px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 0.65rem 1rem;
+      margin-bottom: 1rem;
+    }
+    .key-ref-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #475569;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      margin-bottom: 0.25rem;
+    }
+    #key-ref-output {
+      display: flex;
+      justify-content: center;
     }
   </style>
 </head>
@@ -100,8 +148,9 @@
     <button id="random-btn" disabled>Random</button>
     <label>View:
       <select id="bar-mode">
-        <option value="2" selected>2 Bars (Easier)</option>
-        <option value="1">1 Bar (Hard)</option>
+        <option value="continuous" selected>2 Bars: Continuous Staff</option>
+        <option value="split">2 Bars: Split Cards</option>
+        <option value="single">1 Bar: Hard Look-Ahead</option>
       </select>
     </label>
     <label>BPM:
@@ -117,9 +166,54 @@
     <button id="stop-btn" class="stop" disabled>Stop</button>
   </div>
 
+  <!-- Optional Procedural Generator Panel -->
+  <div class="controls" id="gen-controls">
+    <label>Key:
+      <select id="gen-key">
+        <option value="C" selected>C Major</option>
+        <option value="G">G Major</option>
+        <option value="D">D Major</option>
+        <option value="A">A Major</option>
+        <option value="F">F Major</option>
+        <option value="Bb">Bb Major</option>
+        <option value="Eb">Eb Major</option>
+      </select>
+    </label>
+    <label>Range:
+      <select id="gen-range">
+        <option value="C2-G3|bass" selected>Open Pos (C2–G3, Bass)</option>
+        <option value="C2-D4|bass">1st–4th Pos (C2–D4, Bass)</option>
+        <option value="G3-A4|tenor">Tenor Clef (G3–A4)</option>
+        <option value="C4-D5|treble">Treble Clef (C4–D5)</option>
+      </select>
+    </label>
+    <label>Rhythms:</label>
+    <label><input type="checkbox" class="gen-rhythm" value="h" checked /> Half</label>
+    <label><input type="checkbox" class="gen-rhythm" value="q" checked /> Quarter</label>
+    <label><input type="checkbox" class="gen-rhythm" value="8" checked /> Eighths</label>
+    <label><input type="checkbox" class="gen-rhythm" value="qd8" /> Dotted Q+8</label>
+    <label><input type="checkbox" class="gen-rhythm" value="sync" /> Syncopation</label>
+    <label><input type="checkbox" class="gen-rhythm" value="qr" /> Rests</label>
+    <label>Patterns:</label>
+    <label><input type="checkbox" class="gen-pattern" value="scale" checked /> Scales</label>
+    <label><input type="checkbox" class="gen-pattern" value="neighbor" /> Neighbors</label>
+    <label><input type="checkbox" class="gen-pattern" value="thirds" checked /> Broken 3rds</label>
+    <label><input type="checkbox" class="gen-pattern" value="leap_step" checked /> Leap + Step</label>
+    <label><input type="checkbox" class="gen-pattern" value="arpeggio" checked /> Arpeggios</label>
+    <label><input type="checkbox" class="gen-pattern" value="pedal" /> Pedal</label>
+    <label><input type="checkbox" id="gen-show-ref" checked /> Show Key Scale & Arpeggio</label>
+    <button id="gen-btn">Generate Exercise</button>
+  </div>
+
   <div class="piece-banner">
     <h3 class="piece-title" id="piece-title">Loading score...</h3>
     <div class="piece-meta" id="piece-meta">—</div>
+  </div>
+
+  <!-- Optional Fixed Reference Strip (hidden when unchecked or viewing chorales) -->
+  <div id="key-ref-strip">
+    <div class="key-ref-title">Key Reference: Scale & Tonic Arpeggio</div>
+    <div id="key-ref-output"></div>
   </div>
 
   <div class="status" id="status-text">Initializing modules...</div>
