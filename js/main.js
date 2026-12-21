@@ -1,10 +1,7 @@
 /* ==========================================================================
    MODULE 5: js/main.js
    Connects clock.js, audio.js, repo-loader.js, notation.js, and generator.js
-   into the Cello Sight-Reading Trainer with:
-   - Tabbed UI switching ("repertoire" vs. "generator")
-   - 3 reading modes ("continuous", "split", "single")
-   - Optional fixed Key Reference Strip (Scale + Tonic Arpeggio)
+   with Style I controls, Play Ref audio, and structured slur selection.
    ========================================================================== */
 
 import { SightReadClock } from "./clock.js";
@@ -20,11 +17,12 @@ import {
   generateKeyWarmupMeasures
 } from "./generator.js";
 
-// --- Shared & Repertoire DOM Elements ---
 const choraleSelect = document.getElementById("chorale-select");
 const randomBtn = document.getElementById("random-btn");
 const barModeSelect = document.getElementById("bar-mode");
 const bpmInput = document.getElementById("bpm");
+const bpmDecBtn = document.getElementById("bpm-dec");
+const bpmIncBtn = document.getElementById("bpm-inc");
 const clickCheckbox = document.getElementById("click-track");
 const muteCelloCheckbox = document.getElementById("mute-cello");
 const startBtn = document.getElementById("start-btn");
@@ -35,10 +33,10 @@ const pieceMetaEl = document.getElementById("piece-meta");
 const beatBar = document.getElementById("beat-bar");
 const notationContainer = document.getElementById("notation-output");
 
-// --- Generator & Tab DOM Elements ---
 const genShowRefCheckbox = document.getElementById("gen-show-ref");
 const keyRefStrip = document.getElementById("key-ref-strip");
 const keyRefOutput = document.getElementById("key-ref-output");
+const playRefBtn = document.getElementById("play-ref-btn");
 const genBtn = document.getElementById("gen-btn");
 const modeTabs = document.querySelectorAll(".mode-tab");
 const panelRepertoire = document.getElementById("panel-repertoire");
@@ -49,6 +47,7 @@ const audio = new SightReadAudio();
 let catalogItems = [];
 let loadedMeasures = [];
 let loadedSummary = null;
+let currentRefMeasures = [];
 
 function getViewMode() {
   return barModeSelect.value || "continuous";
@@ -72,43 +71,25 @@ function renderBeatDots(count, activeBeat = -1) {
 function buildClockMeters(measures) {
   return measures.map((m, idx) => {
     const quarterUnit = 4 / m.meter.beatType;
-    const actualBeats = Math.max(
-      1,
-      Math.round(m.actualQuarterBeats / quarterUnit)
-    );
-
+    const actualBeats = Math.max(1, Math.round(m.actualQuarterBeats / quarterUnit));
     if (idx === 0 && actualBeats < m.meter.beats) {
-      return {
-        beats: m.meter.beats,
-        beatType: m.meter.beatType
-      };
+      return { beats: m.meter.beats, beatType: m.meter.beatType };
     }
-
-    return {
-      beats: actualBeats,
-      beatType: m.meter.beatType
-    };
+    return { beats: actualBeats, beatType: m.meter.beatType };
   });
 }
 
 function getAdjustedAudioNotes(measure, barIndex) {
   if (barIndex !== 0) return measure.audioNotes;
-
   const quarterUnit = 4 / measure.meter.beatType;
   const actualBeats = Math.max(1, Math.round(measure.actualQuarterBeats / quarterUnit));
   const missingLeadingBeats = Math.max(0, measure.meter.beats - actualBeats);
-
   if (missingLeadingBeats === 0) return measure.audioNotes;
-
-  return measure.audioNotes.map(n => ({
-    ...n,
-    beatOffset: n.beatOffset + missingLeadingBeats
-  }));
+  return measure.audioNotes.map(n => ({ ...n, beatOffset: n.beatOffset + missingLeadingBeats }));
 }
 
 async function renderViewport(playIndex) {
   if (!loadedMeasures.length) return;
-
   const mode = getViewMode();
   notationContainer.innerHTML = "";
 
@@ -122,7 +103,6 @@ async function renderViewport(playIndex) {
     return;
   }
 
-  // --- MODE A: Continuous Staff (2 bars connected by a normal barline) ---
   if (mode === "continuous") {
     const slice = loadedMeasures.slice(startBarIdx, startBarIdx + 2);
     const prevMeter = startBarIdx > 0 ? loadedMeasures[startBarIdx - 1].meter : null;
@@ -140,19 +120,18 @@ async function renderViewport(playIndex) {
     const leftBadge = document.createElement("span");
     leftBadge.className = `slot-badge ${playIndex === -1 ? "badge-next" : "badge-active"}`;
     leftBadge.textContent = playIndex === -1
-      ? `Up Next • Bar ${slice[0].numberLabel}`
-      : `Playing Now • Bar ${slice[0].numberLabel}`;
+      ? `UP NEXT // BAR ${slice[0].numberLabel}`
+      : `PLAYING // BAR ${slice[0].numberLabel}`;
     header.appendChild(leftBadge);
 
     if (slice[1]) {
       const rightBadge = document.createElement("span");
       rightBadge.className = "slot-badge badge-next";
-      rightBadge.textContent = `Read Ahead • Bar ${slice[1].numberLabel}`;
+      rightBadge.textContent = `AHEAD // BAR ${slice[1].numberLabel}`;
       header.appendChild(rightBadge);
     }
 
     box.appendChild(header);
-
     const svgHost = document.createElement("div");
     box.appendChild(svgHost);
     notationContainer.appendChild(box);
@@ -166,27 +145,26 @@ async function renderViewport(playIndex) {
     return;
   }
 
-  // --- MODE B & C: Split Cards (2 cards) or Single Card (1 bar hard) ---
   const slots = [];
   if (mode === "single") {
     slots.push({
       barIndex: startBarIdx,
       role: "look-ahead",
-      badge: `Read Ahead • Bar ${loadedMeasures[startBarIdx].numberLabel}`
+      badge: `AHEAD // BAR ${loadedMeasures[startBarIdx].numberLabel}`
     });
   } else {
     slots.push({
       barIndex: startBarIdx,
       role: playIndex === -1 ? "look-ahead" : "playing-now",
       badge: playIndex === -1
-        ? `Up Next • Bar ${loadedMeasures[startBarIdx].numberLabel}`
-        : `Playing Now • Bar ${loadedMeasures[startBarIdx].numberLabel}`
+        ? `UP NEXT // BAR ${loadedMeasures[startBarIdx].numberLabel}`
+        : `PLAYING // BAR ${loadedMeasures[startBarIdx].numberLabel}`
     });
     if (startBarIdx + 1 < loadedMeasures.length) {
       slots.push({
         barIndex: startBarIdx + 1,
         role: "look-ahead",
-        badge: `Read Ahead • Bar ${loadedMeasures[startBarIdx + 1].numberLabel}`
+        badge: `AHEAD // BAR ${loadedMeasures[startBarIdx + 1].numberLabel}`
       });
     }
   }
@@ -234,41 +212,33 @@ const clock = new SightReadClock({
       const m1 = loadedMeasures[0];
       const m2 = loadedMeasures[1];
       statusText.textContent = mode !== "single" && m2
-        ? `COUNT-IN (${meterInfo.feltBeats} beats) — Previewing Bars ${m1.numberLabel} & ${m2.numberLabel}`
-        : `COUNT-IN (${meterInfo.feltBeats} beats) — Read Bar ${m1.numberLabel} now!`;
+        ? `COUNT-IN (${meterInfo.feltBeats}) — PREVIEW BARS ${m1.numberLabel} & ${m2.numberLabel}`
+        : `COUNT-IN (${meterInfo.feltBeats}) — READ BAR ${m1.numberLabel}`;
     } else if (playIndex < totalBars) {
       const playingMeasure = loadedMeasures[playIndex];
       const notesToPlay = getAdjustedAudioNotes(playingMeasure, playIndex);
-
-      audio.scheduleBar(
-        notesToPlay,
-        beatDurationSec,
-        muteCelloCheckbox.checked
-      );
+      audio.scheduleBar(notesToPlay, beatDurationSec, muteCelloCheckbox.checked);
 
       if (readIndex < totalBars) {
-        const readingMeasure = loadedMeasures[readIndex];
-        statusText.textContent = `Playing Bar ${playingMeasure.numberLabel} | Ahead: Bar ${readingMeasure.numberLabel}`;
+        statusText.textContent = `PLAYING BAR ${playingMeasure.numberLabel} // AHEAD: BAR ${loadedMeasures[readIndex].numberLabel}`;
       } else {
-        statusText.textContent = `Playing Final Bar (${playingMeasure.numberLabel}) | End of Piece`;
+        statusText.textContent = `PLAYING FINAL BAR (${playingMeasure.numberLabel})`;
       }
     }
   },
-
   onBeat(beatInBar, playIndex, readIndex, meterInfo) {
     renderBeatDots(meterInfo.feltBeats, beatInBar);
     if (playIndex === -1 || clickCheckbox.checked) {
       audio.playClick(beatInBar === 0);
     }
   },
-
   onFinish() {
     startBtn.disabled = false;
     stopBtn.disabled = true;
     choraleSelect.disabled = false;
     randomBtn.disabled = false;
     renderBeatDots(loadedMeasures[0]?.meter.beats || 4, -1);
-    statusText.textContent = `Finished "${loadedSummary?.workTitle || "Exercise"}"! Press Start to repeat.`;
+    statusText.textContent = `FINISHED "${loadedSummary?.workTitle || "EXERCISE"}" — PRESS START TO REPEAT`;
     renderViewport(-1);
   }
 });
@@ -282,7 +252,7 @@ async function loadSelectedChorale() {
   startBtn.disabled = true;
   choraleSelect.disabled = true;
   randomBtn.disabled = true;
-  statusText.textContent = `Loading ${item.title}...`;
+  statusText.textContent = `LOADING ${item.title}...`;
 
   try {
     const { xmlString, summary } = await fetchAndInspectScore(item.url);
@@ -290,17 +260,17 @@ async function loadSelectedChorale() {
     loadedSummary = { ...summary, isGenerated: false };
 
     pieceTitleEl.textContent = summary.workTitle;
-    pieceMetaEl.textContent = `Key: ${loadedMeasures[0]?.keySignature || "C"} • ${loadedMeasures.length} bars • ${summary.meters.join(", ")}`;
+    pieceMetaEl.textContent = `KEY: ${loadedMeasures[0]?.keySignature || "C"} // ${loadedMeasures.length} BARS // ${summary.meters.join(", ")}`;
     choraleSelect.options[idx].textContent = summary.workTitle;
 
     updateRefStripVisibility();
     renderBeatDots(loadedMeasures[0]?.meter.beats || 4, -1);
     await renderViewport(-1);
 
-    statusText.textContent = `Ready — Press Start for full ${loadedMeasures[0]?.meter.beats || 4}-beat count-in.`;
+    statusText.textContent = `READY — PRESS START FOR ${loadedMeasures[0]?.meter.beats || 4}-BEAT COUNT-IN`;
     startBtn.disabled = false;
   } catch (err) {
-    statusText.textContent = `Error loading chorale: ${err.message}`;
+    statusText.textContent = `ERROR: ${err.message}`;
     console.error(err);
   } finally {
     choraleSelect.disabled = false;
@@ -313,6 +283,7 @@ async function generateExercise() {
 
   const key = document.getElementById("gen-key")?.value || "C";
   const rangeVal = document.getElementById("gen-range")?.value || "C2-G3|bass";
+  const slurMode = document.getElementById("gen-slurs")?.value || "none";
   const [rangePart, clef] = rangeVal.split("|");
   const [lowPitch, highPitch] = rangePart.split("-");
   const allowedRhythms = Array.from(document.querySelectorAll(".gen-rhythm:checked")).map(cb => cb.value);
@@ -326,12 +297,13 @@ async function generateExercise() {
     bars: 16,
     beatsPerBar: 4,
     allowedRhythms,
-    allowedPatterns
+    allowedPatterns,
+    slurMode
   });
 
   if (keyRefOutput) {
-    const refMeasures = generateKeyWarmupMeasures({ key, clef, lowPitch, highPitch });
-    await renderContinuousMeasures(refMeasures, keyRefOutput, {
+    currentRefMeasures = generateKeyWarmupMeasures({ key, clef, lowPitch, highPitch });
+    await renderContinuousMeasures(currentRefMeasures, keyRefOutput, {
       showFirstTimeSignature: true,
       highlightFirstBar: false,
       width: 720,
@@ -340,23 +312,22 @@ async function generateExercise() {
   }
 
   loadedSummary = {
-    workTitle: `Generated Exercise (${key} Major, ${lowPitch}–${highPitch})`,
+    workTitle: `GENERATED // ${key} MAJOR (${lowPitch}–${highPitch})`,
     isGenerated: true
   };
   pieceTitleEl.textContent = loadedSummary.workTitle;
-  pieceMetaEl.textContent = `Key: ${key} • Clef: ${clef} • 16 bars • 4/4`;
+  pieceMetaEl.textContent = `KEY: ${key} // CLEF: ${clef} // SLURS: ${slurMode.toUpperCase()} // 16 BARS`;
 
   updateRefStripVisibility();
   renderBeatDots(4, -1);
   await renderViewport(-1);
-  statusText.textContent = "Generated! Press Start to play with full count-in.";
+  statusText.textContent = "GENERATED — PRESS START FOR FULL COUNT-IN";
   startBtn.disabled = false;
 }
 
 function startPractice() {
   if (!loadedMeasures.length) return;
   audio.unlock();
-
   const bpm = parseInt(bpmInput.value, 10) || 72;
   const measureMeters = buildClockMeters(loadedMeasures);
 
@@ -377,17 +348,40 @@ function stopPractice() {
   randomBtn.disabled = false;
   renderBeatDots(loadedMeasures[0]?.meter.beats || 4, -1);
   if (loadedMeasures.length > 0) {
-    statusText.textContent = "Stopped. Ready to restart.";
+    statusText.textContent = "STOPPED — READY TO RESTART";
     renderViewport(-1);
   }
 }
 
 // --- Event Listeners ---
+bpmDecBtn?.addEventListener("click", () => {
+  bpmInput.value = Math.max(40, (parseInt(bpmInput.value, 10) || 72) - 2);
+});
+bpmIncBtn?.addEventListener("click", () => {
+  bpmInput.value = Math.min(180, (parseInt(bpmInput.value, 10) || 72) + 2);
+});
+
+playRefBtn?.addEventListener("click", () => {
+  if (!currentRefMeasures.length) return;
+  audio.unlock();
+  audio.stopAll();
+
+  const bpm = parseInt(bpmInput.value, 10) || 72;
+  const beatDurationSec = 60 / bpm;
+
+  const combinedNotes = [
+    ...currentRefMeasures[0].audioNotes,
+    ...currentRefMeasures[1].audioNotes.map(n => ({
+      ...n,
+      beatOffset: n.beatOffset + 4
+    }))
+  ];
+  audio.scheduleBar(combinedNotes, beatDurationSec, false);
+});
+
 choraleSelect.addEventListener("change", loadSelectedChorale);
 barModeSelect.addEventListener("change", () => {
-  if (!clock.isRunning && loadedMeasures.length > 0) {
-    renderViewport(-1);
-  }
+  if (!clock.isRunning && loadedMeasures.length > 0) renderViewport(-1);
 });
 randomBtn.addEventListener("click", () => {
   if (!catalogItems.length) return;
@@ -399,7 +393,6 @@ stopBtn.addEventListener("click", stopPractice);
 genShowRefCheckbox?.addEventListener("change", updateRefStripVisibility);
 genBtn?.addEventListener("click", generateExercise);
 
-// --- Mode Tab Switcher (Repertoire vs. Generator) ---
 modeTabs.forEach(tab => {
   tab.addEventListener("click", () => {
     const target = tab.dataset.tab;
@@ -408,17 +401,11 @@ modeTabs.forEach(tab => {
     panelGenerator?.classList.toggle("active", target === "generator");
 
     if (target === "repertoire") {
-      if (loadedSummary?.isGenerated) {
-        loadSelectedChorale();
-      } else {
-        updateRefStripVisibility();
-      }
+      if (loadedSummary?.isGenerated) loadSelectedChorale();
+      else updateRefStripVisibility();
     } else if (target === "generator") {
-      if (!loadedSummary?.isGenerated) {
-        generateExercise();
-      } else {
-        updateRefStripVisibility();
-      }
+      if (!loadedSummary?.isGenerated) generateExercise();
+      else updateRefStripVisibility();
     }
   });
 });
