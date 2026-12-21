@@ -1,10 +1,10 @@
 /* ==========================================================================
    MODULE 5: js/main.js
-   Connects clock.js, audio.js, repo-loader.js, and notation.js into the
-   Cello Sight-Reading Trainer with 3 reading modes:
-   - "continuous": 2 measures on one continuous staff (normal sheet music feel)
-   - "split": 2 separate cards side-by-side (trains eye jump)
-   - "single": 1 bar ahead only (strict memory buffer)
+   Connects clock.js, audio.js, repo-loader.js, notation.js, and generator.js
+   into the Cello Sight-Reading Trainer with:
+   - Tabbed UI switching ("repertoire" vs. "generator")
+   - 3 reading modes ("continuous", "split", "single")
+   - Optional fixed Key Reference Strip (Scale + Tonic Arpeggio)
    ========================================================================== */
 
 import { SightReadClock } from "./clock.js";
@@ -15,7 +15,12 @@ import {
   renderMeasureToContainer,
   renderContinuousMeasures
 } from "./notation.js";
+import {
+  generateSightReadingScore,
+  generateKeyWarmupMeasures
+} from "./generator.js";
 
+// --- Shared & Repertoire DOM Elements ---
 const choraleSelect = document.getElementById("chorale-select");
 const randomBtn = document.getElementById("random-btn");
 const barModeSelect = document.getElementById("bar-mode");
@@ -30,6 +35,15 @@ const pieceMetaEl = document.getElementById("piece-meta");
 const beatBar = document.getElementById("beat-bar");
 const notationContainer = document.getElementById("notation-output");
 
+// --- Generator & Tab DOM Elements ---
+const genShowRefCheckbox = document.getElementById("gen-show-ref");
+const keyRefStrip = document.getElementById("key-ref-strip");
+const keyRefOutput = document.getElementById("key-ref-output");
+const genBtn = document.getElementById("gen-btn");
+const modeTabs = document.querySelectorAll(".mode-tab");
+const panelRepertoire = document.getElementById("panel-repertoire");
+const panelGenerator = document.getElementById("panel-generator");
+
 const audio = new SightReadAudio();
 
 let catalogItems = [];
@@ -38,6 +52,12 @@ let loadedSummary = null;
 
 function getViewMode() {
   return barModeSelect.value || "continuous";
+}
+
+function updateRefStripVisibility() {
+  if (!keyRefStrip) return;
+  const isGenerated = Boolean(loadedSummary?.isGenerated);
+  keyRefStrip.style.display = isGenerated && genShowRefCheckbox?.checked ? "block" : "none";
 }
 
 function renderBeatDots(count, activeBeat = -1) {
@@ -97,7 +117,7 @@ async function renderViewport(playIndex) {
     notationContainer.innerHTML = `
       <div style="text-align:center; padding: 1.5rem;">
         <div class="placeholder-bar">End of Piece</div>
-        <div class="placeholder-sub">Press Start to practice again or select another chorale.</div>
+        <div class="placeholder-sub">Press Start to practice again or select another exercise.</div>
       </div>`;
     return;
   }
@@ -248,7 +268,7 @@ const clock = new SightReadClock({
     choraleSelect.disabled = false;
     randomBtn.disabled = false;
     renderBeatDots(loadedMeasures[0]?.meter.beats || 4, -1);
-    statusText.textContent = `Finished "${loadedSummary?.workTitle || "Chorale"}"! Press Start to repeat.`;
+    statusText.textContent = `Finished "${loadedSummary?.workTitle || "Exercise"}"! Press Start to repeat.`;
     renderViewport(-1);
   }
 });
@@ -267,12 +287,13 @@ async function loadSelectedChorale() {
   try {
     const { xmlString, summary } = await fetchAndInspectScore(item.url);
     loadedMeasures = parseMusicXMLScore(xmlString);
-    loadedSummary = summary;
+    loadedSummary = { ...summary, isGenerated: false };
 
     pieceTitleEl.textContent = summary.workTitle;
     pieceMetaEl.textContent = `Key: ${loadedMeasures[0]?.keySignature || "C"} • ${loadedMeasures.length} bars • ${summary.meters.join(", ")}`;
     choraleSelect.options[idx].textContent = summary.workTitle;
 
+    updateRefStripVisibility();
     renderBeatDots(loadedMeasures[0]?.meter.beats || 4, -1);
     await renderViewport(-1);
 
@@ -285,6 +306,51 @@ async function loadSelectedChorale() {
     choraleSelect.disabled = false;
     randomBtn.disabled = false;
   }
+}
+
+async function generateExercise() {
+  stopPractice();
+
+  const key = document.getElementById("gen-key")?.value || "C";
+  const rangeVal = document.getElementById("gen-range")?.value || "C2-G3|bass";
+  const [rangePart, clef] = rangeVal.split("|");
+  const [lowPitch, highPitch] = rangePart.split("-");
+  const allowedRhythms = Array.from(document.querySelectorAll(".gen-rhythm:checked")).map(cb => cb.value);
+  const allowedPatterns = Array.from(document.querySelectorAll(".gen-pattern:checked")).map(cb => cb.value);
+
+  loadedMeasures = generateSightReadingScore({
+    key,
+    clef,
+    lowPitch,
+    highPitch,
+    bars: 16,
+    beatsPerBar: 4,
+    allowedRhythms,
+    allowedPatterns
+  });
+
+  if (keyRefOutput) {
+    const refMeasures = generateKeyWarmupMeasures({ key, clef, lowPitch, highPitch });
+    await renderContinuousMeasures(refMeasures, keyRefOutput, {
+      showFirstTimeSignature: true,
+      highlightFirstBar: false,
+      width: 720,
+      height: 145
+    });
+  }
+
+  loadedSummary = {
+    workTitle: `Generated Exercise (${key} Major, ${lowPitch}–${highPitch})`,
+    isGenerated: true
+  };
+  pieceTitleEl.textContent = loadedSummary.workTitle;
+  pieceMetaEl.textContent = `Key: ${key} • Clef: ${clef} • 16 bars • 4/4`;
+
+  updateRefStripVisibility();
+  renderBeatDots(4, -1);
+  await renderViewport(-1);
+  statusText.textContent = "Generated! Press Start to play with full count-in.";
+  startBtn.disabled = false;
 }
 
 function startPractice() {
@@ -316,6 +382,7 @@ function stopPractice() {
   }
 }
 
+// --- Event Listeners ---
 choraleSelect.addEventListener("change", loadSelectedChorale);
 barModeSelect.addEventListener("change", () => {
   if (!clock.isRunning && loadedMeasures.length > 0) {
@@ -329,6 +396,32 @@ randomBtn.addEventListener("click", () => {
 });
 startBtn.addEventListener("click", startPractice);
 stopBtn.addEventListener("click", stopPractice);
+genShowRefCheckbox?.addEventListener("change", updateRefStripVisibility);
+genBtn?.addEventListener("click", generateExercise);
+
+// --- Mode Tab Switcher (Repertoire vs. Generator) ---
+modeTabs.forEach(tab => {
+  tab.addEventListener("click", () => {
+    const target = tab.dataset.tab;
+    modeTabs.forEach(t => t.classList.toggle("active", t === tab));
+    panelRepertoire?.classList.toggle("active", target === "repertoire");
+    panelGenerator?.classList.toggle("active", target === "generator");
+
+    if (target === "repertoire") {
+      if (loadedSummary?.isGenerated) {
+        loadSelectedChorale();
+      } else {
+        updateRefStripVisibility();
+      }
+    } else if (target === "generator") {
+      if (!loadedSummary?.isGenerated) {
+        generateExercise();
+      } else {
+        updateRefStripVisibility();
+      }
+    }
+  });
+});
 
 (async function init() {
   renderBeatDots(4);
